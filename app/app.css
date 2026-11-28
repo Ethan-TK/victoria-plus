@@ -132,3 +132,4 @@ dialog .note{padding:0 18px 16px;margin:0}
 .tv-exit{align-self:flex-end;border:1px solid var(--line2);border-radius:99px;background:var(--surface);padding:.3em .9em;opacity:0;transition:opacity .25s}.app.tv:not(.idle) .tv-exit{opacity:1}
 #logBody{padding:6px 18px 18px;max-height:60vh;overflow:auto}#logBody h4{margin:12px 0 4px}#logBody ul{margin:0;padding-left:18px;color:var(--soft)}
 @media (max-width:900px){.pins{right:8px;bottom:calc(44% + 8px)}.pin-chip{max-width:70vw}}
+.prow .seats small{display:block;font-size:10.5px;font-weight:500;color:var(--muted);line-height:1.2;white-space:nowrap}

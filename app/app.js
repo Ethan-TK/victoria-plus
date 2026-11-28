@@ -30,10 +30,12 @@
     const pts = (s[0].votes - second.votes) / total * 100;
     // How far to trust a lead. Votes are ranked, so first preferences alone never decide a seat, and the VEC's two-candidate count is only an early
     // indication (it covers part of the vote and uses the pair the VEC expects to finish first and second).
-    const status = r.winner ? 'won' : !tcp ? 'early' : pts < 4 ? 'close' : (pts < 10 || r.pct < 8) ? 'lean' : 'likely';
+    // "Likely win" is my own rule of thumb, not the VEC's: a big 2CP lead on thousands of votes, and the earlier in the count, the bigger it has to be.
+    const need = r.pct < 10 ? 25 : r.pct < 25 ? 15 : r.pct < 50 ? 8 : 4;
+    const status = r.winner ? 'won' : !tcp ? 'early' : pts < 4 ? 'close' : (pts >= need && total >= 2000) ? 'likely' : 'lean';
     return { lead: s[0], second, total, share: s[0].votes / total, ptsMargin: pts, margin: s[0].votes - second.votes, basis: tcp ? 'two-candidate-preferred' : 'first preferences', tcp, status };
   };
-  const STATUS_WORD = { won: 'Won', likely: 'Leading', lean: 'Narrowly leading', close: 'Too close to call', early: 'Early count' };
+  const STATUS_WORD = { won: 'Won', likely: 'Likely win', lean: 'Ahead', close: 'Too close to call', early: 'Early count' };
   const stripes = new Map();
   const stripePattern = (hex) => {                       // diagonal stripes for seats that are too close or too early to call
     if (stripes.has(hex)) return stripes.get(hex);
@@ -73,19 +75,21 @@
   // ---------- statewide numbers ----------
   function statewide() {
     const seats = new Map(), votes = new Map();
-    let total = 0, enrolled = 0, counted = 0, early = 0, close = 0, won = 0;
+    let total = 0, enrolled = 0, counted = 0, early = 0, close = 0, won = 0, lean = 0;
+    const ahead = new Map();
     for (const d of districts) {
       if (d.res) { enrolled += d.res.enrolled; total += d.res.total; }
       const s = standing(d);
-      if (s && (s.status === 'won' || s.status === 'likely' || s.status === 'lean')) { counted++; if (s.status === 'won') won++; const p = partyOf(s.lead.party); seats.set(p.code, { p, n: (seats.get(p.code)?.n || 0) + 1 }); }
+      if (s && (s.status === 'won' || s.status === 'likely')) { counted++; if (s.status === 'won') won++; const p = partyOf(s.lead.party); seats.set(p.code, { p, n: (seats.get(p.code)?.n || 0) + 1 }); }
+      else if (s && s.status === 'lean') { lean++; const p = partyOf(s.lead.party); ahead.set(p.code, { p, n: (ahead.get(p.code)?.n || 0) + 1 }); }
       else if (s && s.status === 'close') close++;
       else if (s) early++;
       if (d.res) for (const c of d.res.fp) { const p = partyOf(c.party); votes.set(p.code, { p, v: (votes.get(p.code)?.v || 0) + c.votes }); }
     }
     const fpTotal = [...votes.values()].reduce((a, b) => a + b.v, 0);
-    const rows = [...new Set([...seats.keys(), ...votes.keys()])].map(code => ({ p: (seats.get(code) || votes.get(code)).p, seats: seats.get(code)?.n || 0, v: votes.get(code)?.v || 0 }));
-    rows.sort((a, b) => b.seats - a.seats || b.v - a.v);
-    return { rows, fpTotal, total, enrolled, counted, seats, early, close, won };
+    const rows = [...new Set([...seats.keys(), ...ahead.keys(), ...votes.keys()])].map(code => ({ p: (seats.get(code) || ahead.get(code) || votes.get(code)).p, seats: seats.get(code)?.n || 0, ahead: ahead.get(code)?.n || 0, v: votes.get(code)?.v || 0 }));
+    rows.sort((a, b) => b.seats - a.seats || b.ahead - a.ahead || b.v - a.v);
+    return { rows, fpTotal, total, enrolled, counted, seats, ahead, early, close, won, lean };
   }
 
   // ---------- shared bits: pins, events, closest races ----------
@@ -114,15 +118,15 @@
     const sn = c => w.seats.get(c)?.n || 0, alp = sn('ALP'), coa = sn('LIB') + sn('NAT'), other = w.counted - alp - coa;
     panel.innerHTML = `<div class="kicker">2026 live · ${pct.toFixed(1)}% of enrolled voters counted</div><h1>Victoria</h1>
       <div class="bar-line"><i style="width:${Math.min(100, pct).toFixed(1)}%"></i></div>
-      <div class="note-card"><i></i><div><b>${w.counted} of ${n}</b> seats ahead or won on the count<small>${w.won} won. ${w.close} too close to call and ${w.early} with first preferences only are striped on the map and not counted. Votes are ranked, so these are counts, not projections.</small></div></div>
+      <div class="note-card"><i></i><div><b>${w.counted} of ${n}</b> seats won or likely wins<small>${w.won} declared by the VEC. A further ${w.lean} are ahead but not safe. ${w.close} are too close to call and ${w.early} have first preferences only (striped on the map). Voting is ranked, so only big leads are called, using a rule of thumb of mine, not the VEC's.</small></div></div>
       <div class="thead"><span>Party</span><span>1st prefs</span><span>Seats</span></div>
-      ${w.rows.slice(0, 9).map(r => `<div class="prow"><div class="nm"><i class="sw" style="background:${r.p.color}"></i><div>${esc(r.p.name)}<small>${fmt(r.v)} votes</small></div></div><div class="pct">${w.fpTotal ? (r.v / w.fpTotal * 100).toFixed(1) : '0.0'}%</div><div class="seats">${r.seats}</div><i class="ul" style="width:${w.fpTotal ? Math.min(100, r.v / w.fpTotal * 250) : 0}%;background:${r.p.color}"></i></div>`).join('')}
-      <div class="bloc"><h4>${n} seats · <b style="color:var(--text)">45</b> to govern (ahead on the count, not a projection)</h4>
-        <div class="blocbar"><i style="width:${alp / n * 100}%;background:#e0393e"></i><i style="width:${coa / n * 100}%;background:#2f66d0"></i><i style="width:${other / n * 100}%;background:#8a8f99"></i><span class="mark" style="left:${45 / n * 100}%"></span></div>
-        <div class="blocs"><div><i class="sw" style="background:#e0393e"></i>Labor<b>${alp}</b></div><div><i class="sw" style="background:#2f66d0"></i>Liberal / Nationals<b>${coa}</b></div><div><i class="sw" style="background:#8a8f99"></i>Greens, independents &amp; others<b>${other}</b></div><div><i class="sw" style="background:var(--surface3)"></i>Too close, too early or not counted<b>${n - w.counted}</b></div></div></div>
+      ${w.rows.slice(0, 9).map(r => `<div class="prow"><div class="nm"><i class="sw" style="background:${r.p.color}"></i><div>${esc(r.p.name)}<small>${fmt(r.v)} votes</small></div></div><div class="pct">${w.fpTotal ? (r.v / w.fpTotal * 100).toFixed(1) : '0.0'}%</div><div class="seats">${r.seats}${r.ahead ? `<small>+${r.ahead} ahead</small>` : ''}</div><i class="ul" style="width:${w.fpTotal ? Math.min(100, r.v / w.fpTotal * 250) : 0}%;background:${r.p.color}"></i></div>`).join('')}
+      <div class="bloc"><h4>${n} seats · <b style="color:var(--text)">45</b> to govern (won or likely wins only)</h4>
+        <div class="blocbar"><i style="width:${alp / n * 100}%;background:#e0393e"></i><i style="width:${coa / n * 100}%;background:#2f66d0"></i><i style="width:${other / n * 100}%;background:#8a8f99"></i><i style="width:${w.lean / n * 100}%;background:repeating-linear-gradient(135deg,#8a8f9988 0 3px,#8a8f9930 3px 6px)"></i><span class="mark" style="left:${45 / n * 100}%"></span></div>
+        <div class="blocs"><div><i class="sw" style="background:#e0393e"></i>Labor<b>${alp}</b></div><div><i class="sw" style="background:#2f66d0"></i>Liberal / Nationals<b>${coa}</b></div><div><i class="sw" style="background:#8a8f99"></i>Greens, independents &amp; others<b>${other}</b></div><div><i class="sw" style="background:var(--surface3)"></i>Not yet called<b>${n - w.counted}</b></div></div></div>
       <div class="sec">Closest races</div>${closestHtml(5)}
       <div class="sec">Latest updates</div>${eventsHtml(8)}
-      <div class="foot">Source: Victorian Electoral Commission (provisional). Voting is preferential, so a seat is only shown as leading once the VEC's two-candidate-preferred count has votes; close seats (under 4 points) and early counts are striped, and only the VEC's declared winners are marked Won.</div>`;
+      <div class="foot">Source: Victorian Electoral Commission (provisional). Voting is preferential. Seats are only counted when the VEC declares a winner (Won) or the lead on its two-candidate-preferred count is big enough for me to call (Likely win: at least 25 points while under 10% of voters are counted, 15 under 25%, 8 under 50%, then 4, on at least 2,000 votes). Smaller leads show as Ahead (faint), under 4 points as too close, and first-preference-only counts as early (striped).</div>`;
   }
   function renderDistrict(d) {
     const r = d.res, s = standing(d);
@@ -132,7 +136,7 @@
     if (r.winner) h += `<span class="chip" style="background:${partyOf(s?.lead.party).color}">Won by ${esc(r.winner)}</span>`;
     if (s) {
       const fpTop = r.fp.slice().sort((a, b) => b.votes - a.votes)[0], differs = s.tcp && fpTop && fpTop.cand !== s.lead.cand;
-      const word = { won: 'Declared by the VEC.', likely: '', lean: 'A narrow lead, or only a small part of the vote counted.', close: 'The count is very close.', early: 'Only first preferences are available so far.' }[s.status];
+      const word = { won: 'Declared by the VEC.', likely: 'A lead this big is unlikely to be overturned (my estimate, not the VEC\'s).', lean: 'Ahead, but not by enough to call yet.', close: 'The count is very close.', early: 'Only first preferences are available so far.' }[s.status];
       h += `<div class="headline"><b>${esc(STATUS_WORD[s.status])}.</b> <b>${esc(s.lead.cand)}</b> is ahead by ${fmt(s.margin)} votes${s.second.cand ? ` over ${esc(s.second.cand)}` : ''} on ${s.basis}. ${s.status === 'won' ? '' : word + ' '}${s.status === 'won' ? '' : 'Preferences from other candidates and the votes still to be counted can change this.'}${differs ? ` ${esc(fpTop.cand)} leads on first preferences.` : ''}</div>`;
     }
     else h += '<div class="headline">Counting has started – no votes in yet.</div>';
@@ -178,7 +182,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); ctx.lineJoin = 'round';
     for (const d of districts) {
       const s = standing(d), p = paths.get(d);
-      ctx.fillStyle = !s ? cell : (s.status === 'close' || s.status === 'early') ? stripePattern(partyOf(s.lead.party).color) : hexA(partyOf(s.lead.party).color, s.status === 'won' ? 1 : s.status === 'lean' ? Math.min(.62, shadeA(s.ptsMargin)) : shadeA(s.ptsMargin));
+      ctx.fillStyle = !s ? cell : (s.status === 'close' || s.status === 'early') ? stripePattern(partyOf(s.lead.party).color) : hexA(partyOf(s.lead.party).color, s.status === 'won' || s.status === 'likely' ? 1 : .45);
       ctx.fill(p, 'evenodd');
       ctx.lineWidth = .8; ctx.strokeStyle = light ? 'rgba(0,0,0,.35)' : 'rgba(255,255,255,.4)'; ctx.stroke(p);
     }
@@ -292,7 +296,7 @@
     const max = Math.max(1, ...w.rows.map(r => r.seats));
     $('#tvpanel').innerHTML = `<button class="tv-exit" id="tvExit">Exit \u2715</button><div><div class="tv-title">Victoria 2026</div><div class="tv-sub">${pct.toFixed(1)}% of enrolled voters counted \u00b7 ${w.counted}/${n} districts with votes \u00b7 45 to govern</div></div>
       <div>${w.rows.slice(0, 7).map(r => `<div class="tv-row"><span>${esc(r.p.name)}</span><span class="tv-bar"><i style="width:${r.seats / max * 100}%;background:${r.p.color}"></i></span><strong>${r.seats}</strong></div>`).join('')}</div>
-      <div class="blocbar"><i style="width:${alp / n * 100}%;background:#e0393e"></i><i style="width:${coa / n * 100}%;background:#2f66d0"></i><i style="width:${other / n * 100}%;background:#8a8f99"></i><span class="mark" style="left:${45 / n * 100}%"></span></div>
+      <div class="blocbar"><i style="width:${alp / n * 100}%;background:#e0393e"></i><i style="width:${coa / n * 100}%;background:#2f66d0"></i><i style="width:${other / n * 100}%;background:#8a8f99"></i><i style="width:${w.lean / n * 100}%;background:repeating-linear-gradient(135deg,#8a8f9988 0 3px,#8a8f9930 3px 6px)"></i><span class="mark" style="left:${45 / n * 100}%"></span></div>
       <div class="tv-sec">Closest races</div>${closestHtml(4)}<div class="tv-sec">Latest updates</div>${eventsHtml(6)}`;
   }
   function setTv(on) {
@@ -311,7 +315,7 @@
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && appEl.classList.contains('tv')) setTv(false); });
 
   // ---------- what's new ----------
-  const LOG = [['0.3.3', ['Ranked voting is now taken into account in how seats are shown: only the VEC\'s declared winners are marked Won; a seat leading on the VEC\'s two-candidate-preferred count by 4+ points is Leading (lighter when under 10 points or under 8% of voters counted); under 4 points is Too close to call, and first-preference-only leads are Early count. Close and early seats are striped on the map and not added to the seat totals. District panels say when preferences could change the result.']], ['0.3.2', ['The map now fills in within seconds when you open it (a short burst of a few pages at a time), and anything older than 90 seconds is re-read straight away instead of showing old numbers while it catches up. The Loading counter shows progress.']], ['0.3.1', ['Seat counts now follow the two-candidate-preferred count, like published projections: a seat leading on first preferences alone is shown faintly on the map but not counted yet. The status line says when results are out of date.']], ['0.3.0', ['Smarter updates: close races refresh about every 40 seconds, other counting districts every one to two minutes, declared ones rarely, within a gentle limit of about one page every two seconds so the VEC does not block you.', 'Latest updates feed (lead changes, first votes, declared winners), closest races, pinned districts, TV mode (T) and this list.']], ['0.2.0', ['First full app: map, districts, trends, light mode, phone layout.']]];
+  const LOG = [['0.3.4', ['Seat totals now work like the news sites\' "seats won": only the VEC\'s declared winners and big, safe leads (Likely win) are counted. Seats that are merely ahead are shown separately as "+N ahead" and faintly on the map, so the totals no longer count every early lead.']], ['0.3.3', ['Ranked voting is now taken into account in how seats are shown: only the VEC\'s declared winners are marked Won; a seat leading on the VEC\'s two-candidate-preferred count by 4+ points is Leading (lighter when under 10 points or under 8% of voters counted); under 4 points is Too close to call, and first-preference-only leads are Early count. Close and early seats are striped on the map and not added to the seat totals. District panels say when preferences could change the result.']], ['0.3.2', ['The map now fills in within seconds when you open it (a short burst of a few pages at a time), and anything older than 90 seconds is re-read straight away instead of showing old numbers while it catches up. The Loading counter shows progress.']], ['0.3.1', ['Seat counts now follow the two-candidate-preferred count, like published projections: a seat leading on first preferences alone is shown faintly on the map but not counted yet. The status line says when results are out of date.']], ['0.3.0', ['Smarter updates: close races refresh about every 40 seconds, other counting districts every one to two minutes, declared ones rarely, within a gentle limit of about one page every two seconds so the VEC does not block you.', 'Latest updates feed (lead changes, first votes, declared winners), closest races, pinned districts, TV mode (T) and this list.']], ['0.2.0', ['First full app: map, districts, trends, light mode, phone layout.']]];
   $('#logBody').innerHTML = LOG.map(([v, items]) => `<h4>${v}</h4><ul>${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>`).join('');
   $('#logBtn').onclick = () => $('#changelog').showModal(); $('#logClose').onclick = () => $('#changelog').close();
 
