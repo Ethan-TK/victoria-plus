@@ -7,6 +7,8 @@
   </nav>
   <div class="bar-right">
     <span class="status" id="status">Connecting…</span>
+    <button class="icon" id="tvBtn" aria-label="TV mode" title="TV mode (T)"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="13" rx="2"/><path d="M8 21h8"/></svg></button>
+    <button class="icon" id="logBtn" aria-label="What's new" title="What's new"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg></button>
     <button class="icon" id="settingsBtn" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
     <button class="icon" id="closeBtn" aria-label="Close" title="Close">×</button>
   </div>
@@ -25,6 +27,7 @@
         <button class="icon" id="reset" aria-label="Reset view" title="Reset view"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg></button>
         <button class="icon" id="labelsBtn" aria-label="District names" title="District names" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg></button>
       </div>
+      <div class="pins" id="pins"></div>
       <div class="legend" id="legend"></div>
     </div>
     <aside class="panel" id="panel"></aside>
@@ -46,6 +49,8 @@
   </section>
 </main>
 
+<aside class="tvpanel" id="tvpanel"></aside>
+<dialog id="changelog"><div class="dlg-head"><h3>What's new</h3><button class="icon" id="logClose" aria-label="Close">&times;</button></div><div id="logBody"></div></dialog>
 <dialog id="settings">
   <div class="dlg-head"><h3>Settings</h3><button class="icon" id="settingsClose" aria-label="Close">×</button></div>
   <label class="row"><span>Light mode</span><button class="switch" id="lightSwitch" role="switch" aria-checked="false"><i></i></button></label>

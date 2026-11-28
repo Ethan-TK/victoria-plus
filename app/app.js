@@ -48,7 +48,7 @@
   function loadResults() {
     const r = VDX.snapshot();
     const counting = districts.filter(d => standing(d)).length;
-    $('#status').textContent = r.blocked ? 'The VEC is limiting requests \u2013 retrying soon' : r.progress ? `Updating ${r.progress}/${districts.length}\u2026` : r.updated ? `Updated ${new Date(r.updated).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' })} \u00b7 ${counting}/${districts.length} counting` : 'Waiting for the first results\u2026';
+    $('#status').textContent = r.blocked ? 'The VEC is blocking requests from this network – retrying in 10 min' : r.updated ? `Live · updated ${new Date(r.updated).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', second: '2-digit' })} · ${counting}/${districts.length} counting` : 'Waiting for the first results…';
     if (r.version === seenVersion) return;
     seenVersion = r.version; results = r;
     for (const d of districts) d.res = r.districts[d.name] || null;
@@ -71,6 +71,24 @@
     return { rows, fpTotal, total, enrolled, counted, seats };
   }
 
+  // ---------- shared bits: pins, events, closest races ----------
+  let pins = store.get('vd-pins', []);
+  const ago = iso => { const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000); return m < 1 ? 'now' : m < 60 ? m + ' min' : Math.round(m / 60) + ' h'; };
+  const evIcon = e => `<span class="ev-ico" style="background:${partyOf(e.party).color}">${e.type === 'change' ? '\u21c4' : e.type === 'won' ? '\u2713' : '\u25cf'}</span>`;
+  const evText = e => e.type === 'change' ? `<b>${esc(e.name)}</b> <span class="m">${esc(partyOf(e.party).code)} now leads (was ${esc(partyOf(e.fromParty).code)})</span>` : e.type === 'won' ? `<b>${esc(e.name)}</b> <span class="m">won by ${esc(partyOf(e.party).code)}</span>` : `<b>${esc(e.name)}</b> <span class="m">first votes: ${esc(partyOf(e.party).code)} ahead</span>`;
+  const eventsHtml = (n) => { const ev = (results && results.events || []).slice(0, n); return ev.length ? ev.map(e => `<div class="list-row" data-go="${esc(e.name)}">${evIcon(e)}<div>${evText(e)}</div><span class="t">${ago(e.t)}</span></div>`).join('') : '<div class="tv-sub" style="padding:6px 0">Lead changes appear here as they happen.</div>'; };
+  const closest = n => districts.map(d => ({ d, s: standing(d) })).filter(x => x.s && !(x.d.res && x.d.res.winner)).sort((a, b) => a.s.ptsMargin - b.s.ptsMargin).slice(0, n);
+  const closestHtml = n => closest(n).map(({ d, s }) => `<div class="list-row" data-go="${esc(d.name)}"><i class="sw" style="background:${partyOf(s.lead.party).color}"></i><div><b>${esc(d.name)}</b> <span class="m">${esc(partyOf(s.lead.party).code)} +${fmt(s.margin)}</span></div><span class="t">${s.ptsMargin.toFixed(1)} pts</span></div>`).join('') || '<div class="tv-sub" style="padding:6px 0">Close races appear once votes are counted.</div>';
+  function renderPins() {
+    $('#pins').innerHTML = pins.map(n => districts.find(d => d.name === n)).filter(Boolean).map(d => { const s = standing(d); return `<div class="pin-chip"><button class="open" data-go="${esc(d.name)}"><i class="sw" style="background:${s ? partyOf(s.lead.party).color : '#8a8f99'}"></i><b>${esc(d.name)}</b><span class="m">${s ? esc(partyOf(s.lead.party).code) + ' +' + fmt(s.margin) : 'no votes yet'}</span></button><button class="x" data-unpin="${esc(d.name)}" aria-label="Unpin">\u00d7</button></div>`; }).join('');
+  }
+  const togglePin = n => { pins = pins.includes(n) ? pins.filter(x => x !== n) : [...pins, n]; store.set('vd-pins', pins); renderPins(); if (selected) renderPanel(); };
+  root.addEventListener('click', e => {
+    const go = e.target.closest('[data-go]'), un = e.target.closest('[data-unpin]');
+    if (un) return togglePin(un.dataset.unpin);
+    if (go) { const d = districts.find(x => x.name === go.dataset.go); if (d) { if (tab !== 'map') setTab('map'); select(d); } }
+  });
+
   // ---------- panel ----------
   function renderPanel() {
     if (selected) return renderDistrict(selected);
@@ -85,11 +103,13 @@
       <div class="bloc"><h4>${n} seats · <b style="color:var(--text)">45</b> to govern (leading so far)</h4>
         <div class="blocbar"><i style="width:${alp / n * 100}%;background:#e0393e"></i><i style="width:${coa / n * 100}%;background:#2f66d0"></i><i style="width:${other / n * 100}%;background:#8a8f99"></i><span class="mark" style="left:${45 / n * 100}%"></span></div>
         <div class="blocs"><div><i class="sw" style="background:#e0393e"></i>Labor<b>${alp}</b></div><div><i class="sw" style="background:#2f66d0"></i>Liberal / Nationals<b>${coa}</b></div><div><i class="sw" style="background:#8a8f99"></i>Greens, independents &amp; others<b>${other}</b></div><div><i class="sw" style="background:var(--surface3)"></i>Not yet counted<b>${n - w.counted}</b></div></div></div>
+      <div class="sec">Closest races</div>${closestHtml(5)}
+      <div class="sec">Latest updates</div>${eventsHtml(8)}
       <div class="foot">Source: Victorian Electoral Commission (provisional). Leaders use two-candidate-preferred once it has votes, first preferences until then.</div>`;
   }
   function renderDistrict(d) {
     const r = d.res, s = standing(d);
-    let h = `<button class="back" id="back">‹ Victoria</button><div class="kicker">${esc(d.region)} region${r ? ` · ${r.pct.toFixed(1)}% of enrolled counted` : ''}</div><h1>${esc(d.name)}</h1>`;
+    let h = `<button class="pin-btn" data-pin="${esc(d.name)}" aria-pressed="${pins.includes(d.name)}">${pins.includes(d.name) ? 'Pinned' : 'Pin'}</button><button class="back" id="back">‹ Victoria</button><div class="kicker">${esc(d.region)} region${r ? ` · ${r.pct.toFixed(1)}% of enrolled counted` : ''}</div><h1>${esc(d.name)}</h1>`;
     if (!r) { panel.innerHTML = h + '<p class="headline">No results yet.</p>'; return $('#back').onclick = () => select(null); }
     h += `<div class="bar-line"><i style="width:${Math.min(100, r.pct)}%"></i></div>`;
     if (r.winner) h += `<span class="chip" style="background:${partyOf(s?.lead.party).color}">Won by ${esc(r.winner)}</span>`;
@@ -105,12 +125,12 @@
     h += `<div class="foot">${r.updated ? 'VEC updated ' + esc(r.updated) + '. ' : ''}Provisional. <a href="https://www.vec.vic.gov.au/results/2026-results/district-election-page" target="_blank" rel="noopener">VEC results</a></div>`;
     panel.innerHTML = h; $('#back') && ($('#back').onclick = () => select(null));
   }
-  panel.addEventListener('click', e => { if (e.target.id === 'back') select(null); });
+  panel.addEventListener('click', e => { if (e.target.id === 'back') select(null); const p = e.target.closest('[data-pin]'); if (p) togglePin(p.dataset.pin); });
 
   // ---------- map ----------
   const isPhone = () => matchMedia('(max-width:900px)').matches;
   function size() { const r = canvas.getBoundingClientRect(); dpr = window.devicePixelRatio || 1; canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr); }
-  const free = () => { const W = canvas.width / dpr, H = canvas.height / dpr; return isPhone() ? { l: 12, t: 56, r: W - 12, b: H - 12 } : { l: 452, t: 70, r: W - 20, b: H - 20 }; };
+  const free = () => { const W = canvas.width / dpr, H = canvas.height / dpr; if (appEl.classList.contains('tv')) return { l: 24, t: 24, r: W - 24, b: H - 24 }; return isPhone() ? { l: 12, t: 56, r: W - 12, b: H - 12 } : { l: 452, t: 70, r: W - 20, b: H - 20 }; };
   function fitTo(bb, pad = 0.9) {
     const f = free(), w = bb[2] - bb[0], h = bb[3] - bb[1], k = Math.min((f.r - f.l) / w, (f.b - f.t) / h) * pad;
     return { k, x: (f.l + f.r) / 2 - (bb[0] + bb[2]) / 2 * k, y: (f.t + f.b) / 2 - (bb[1] + bb[3]) / 2 * k };
@@ -239,10 +259,40 @@
   $('#settingsClose').onclick = () => $('#settings').close();
   $('#lightSwitch').onclick = () => setLight(!light);
   $('#labelSwitch').onclick = () => setLabels(!labels);
-  function render() { renderPanel(); draw(); if (tab === 'districts') renderTable(); if (tab === 'trends') renderTrend(); }
+  function render() { renderPanel(); renderPins(); if (appEl.classList.contains('tv')) renderTv(); draw(); if (tab === 'districts') renderTable(); if (tab === 'trends') renderTrend(); }
 
   new ResizeObserver(() => { size(); if (home) { if (!selected && !userMoved) view = fitTo(allBB()); } draw(); if (tab === 'trends') renderTrend(); }).observe(canvas);
   let userMoved = false; canvas.addEventListener('pointerdown', () => { userMoved = true; });
+
+  // ---------- TV mode ----------
+  let tvTimer = 0, tvIdx = 0, idleTimer = 0;
+  function renderTv() {
+    const w = statewide(), n = districts.length, sn = c => w.seats.get(c)?.n || 0, alp = sn('ALP'), coa = sn('LIB') + sn('NAT'), other = w.counted - alp - coa, pct = w.enrolled ? w.total / w.enrolled * 100 : 0;
+    const max = Math.max(1, ...w.rows.map(r => r.seats));
+    $('#tvpanel').innerHTML = `<button class="tv-exit" id="tvExit">Exit \u2715</button><div><div class="tv-title">Victoria 2026</div><div class="tv-sub">${pct.toFixed(1)}% of enrolled voters counted \u00b7 ${w.counted}/${n} districts with votes \u00b7 45 to govern</div></div>
+      <div>${w.rows.slice(0, 7).map(r => `<div class="tv-row"><span>${esc(r.p.name)}</span><span class="tv-bar"><i style="width:${r.seats / max * 100}%;background:${r.p.color}"></i></span><strong>${r.seats}</strong></div>`).join('')}</div>
+      <div class="blocbar"><i style="width:${alp / n * 100}%;background:#e0393e"></i><i style="width:${coa / n * 100}%;background:#2f66d0"></i><i style="width:${other / n * 100}%;background:#8a8f99"></i><span class="mark" style="left:${45 / n * 100}%"></span></div>
+      <div class="tv-sec">Closest races</div>${closestHtml(4)}<div class="tv-sec">Latest updates</div>${eventsHtml(6)}`;
+  }
+  function setTv(on) {
+    appEl.classList.toggle('tv', on); clearInterval(tvTimer); clearTimeout(idleTimer); appEl.classList.remove('idle');
+    if (on) {
+      renderTv(); select(null, false); tvIdx = 0;
+      try { document.getElementById('vd-host').requestFullscreen?.().catch(() => {}); } catch { /* not allowed */ }
+      tvTimer = setInterval(() => { const list = closest(8); if (!list.length) { select(null); return; } tvIdx = (tvIdx + 1) % (list.length + 1); select(tvIdx === 0 ? null : list[tvIdx - 1].d); }, 18000);
+    } else { try { if (document.fullscreenElement) document.exitFullscreen(); } catch { /* ignore */ } }
+    setTimeout(() => { size(); view = selected ? fitTo(selected.bb, 0.82) : fitTo(allBB()); draw(); }, 300);
+  }
+  $('#tvBtn').onclick = () => setTv(true);
+  root.addEventListener('click', e => { if (e.target.id === 'tvExit') setTv(false); });
+  root.addEventListener('pointermove', () => { if (!appEl.classList.contains('tv')) return; appEl.classList.remove('idle'); clearTimeout(idleTimer); idleTimer = setTimeout(() => appEl.classList.add('idle'), 2500); });
+  addEventListener('keydown', e => { if (!root.host.offsetParent && root.host.style.display === 'none') return; if ((e.key === 't' || e.key === 'T') && !e.ctrlKey && !e.metaKey && !e.altKey && !/input|select|textarea/i.test(e.target.tagName)) setTv(!appEl.classList.contains('tv')); if (e.key === 'Escape' && appEl.classList.contains('tv')) { e.stopPropagation(); setTv(false); } }, true);
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && appEl.classList.contains('tv')) setTv(false); });
+
+  // ---------- what's new ----------
+  const LOG = [['0.3.0', ['Smarter updates: close races refresh about every 40 seconds, other counting districts every one to two minutes, declared ones rarely, within a gentle limit of about one page every two seconds so the VEC does not block you.', 'Latest updates feed (lead changes, first votes, declared winners), closest races, pinned districts, TV mode (T) and this list.']], ['0.2.0', ['First full app: map, districts, trends, light mode, phone layout.']]];
+  $('#logBody').innerHTML = LOG.map(([v, items]) => `<h4>${v}</h4><ul>${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>`).join('');
+  $('#logBtn').onclick = () => $('#changelog').showModal(); $('#logClose').onclick = () => $('#changelog').close();
 
   let resultsTimer = 0;
   $('#closeBtn').onclick = () => window.__vdClose();
