@@ -27,7 +27,7 @@
     const list = tcp ? r.tcp : r.fp, total = list.reduce((a, c) => a + c.votes, 0);
     if (!(total > 0)) return null;
     const s = list.slice().sort((a, b) => b.votes - a.votes), second = s[1] || { votes: 0, cand: '', party: '' };
-    return { lead: s[0], second, total, share: s[0].votes / total, ptsMargin: (s[0].votes - second.votes) / total * 100, margin: s[0].votes - second.votes, basis: tcp ? 'two-candidate-preferred' : 'first preferences' };
+    return { lead: s[0], second, total, share: s[0].votes / total, ptsMargin: (s[0].votes - second.votes) / total * 100, margin: s[0].votes - second.votes, basis: tcp ? 'two-candidate-preferred' : 'first preferences', tcp };
   };
   const shadeA = pts => pts < 2 ? .4 : pts < 5 ? .55 : pts < 10 ? .7 : pts < 20 ? .85 : 1;
   const hexA = (hex, a) => hex + Math.round(a * 255).toString(16).padStart(2, '0');
@@ -48,7 +48,8 @@
   function loadResults() {
     const r = VDX.snapshot();
     const counting = districts.filter(d => standing(d)).length;
-    $('#status').textContent = r.blocked ? 'The VEC is blocking requests from this network – retrying in 10 min' : r.updated ? `Live · updated ${new Date(r.updated).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', second: '2-digit' })} · ${counting}/${districts.length} counting` : 'Waiting for the first results…';
+    const asOf = r.updated ? new Date(r.updated).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }) : '';
+    $('#status').textContent = r.blocked ? (asOf ? `Showing results as of ${asOf} - ` : '') + 'The VEC is blocking requests from this network – retrying in 10 min' : r.updated ? `Live · updated ${new Date(r.updated).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', second: '2-digit' })} · ${counting}/${districts.length} counting` : 'Waiting for the first results…';
     if (r.version === seenVersion) return;
     seenVersion = r.version; results = r;
     for (const d of districts) d.res = r.districts[d.name] || null;
@@ -58,17 +59,18 @@
   // ---------- statewide numbers ----------
   function statewide() {
     const seats = new Map(), votes = new Map();
-    let total = 0, enrolled = 0, counted = 0;
+    let total = 0, enrolled = 0, counted = 0, early = 0;
     for (const d of districts) {
       if (d.res) { enrolled += d.res.enrolled; total += d.res.total; }
       const s = standing(d);
-      if (s) { counted++; const p = partyOf(s.lead.party); seats.set(p.code, { p, n: (seats.get(p.code)?.n || 0) + 1 }); }
+      if (s && s.tcp) { counted++; const p = partyOf(s.lead.party); seats.set(p.code, { p, n: (seats.get(p.code)?.n || 0) + 1 }); }
+      else if (s) early++;
       if (d.res) for (const c of d.res.fp) { const p = partyOf(c.party); votes.set(p.code, { p, v: (votes.get(p.code)?.v || 0) + c.votes }); }
     }
     const fpTotal = [...votes.values()].reduce((a, b) => a + b.v, 0);
     const rows = [...new Set([...seats.keys(), ...votes.keys()])].map(code => ({ p: (seats.get(code) || votes.get(code)).p, seats: seats.get(code)?.n || 0, v: votes.get(code)?.v || 0 }));
     rows.sort((a, b) => b.seats - a.seats || b.v - a.v);
-    return { rows, fpTotal, total, enrolled, counted, seats };
+    return { rows, fpTotal, total, enrolled, counted, seats, early };
   }
 
   // ---------- shared bits: pins, events, closest races ----------
@@ -77,7 +79,7 @@
   const evIcon = e => `<span class="ev-ico" style="background:${partyOf(e.party).color}">${e.type === 'change' ? '\u21c4' : e.type === 'won' ? '\u2713' : '\u25cf'}</span>`;
   const evText = e => e.type === 'change' ? `<b>${esc(e.name)}</b> <span class="m">${esc(partyOf(e.party).code)} now leads (was ${esc(partyOf(e.fromParty).code)})</span>` : e.type === 'won' ? `<b>${esc(e.name)}</b> <span class="m">won by ${esc(partyOf(e.party).code)}</span>` : `<b>${esc(e.name)}</b> <span class="m">first votes: ${esc(partyOf(e.party).code)} ahead</span>`;
   const eventsHtml = (n) => { const ev = (results && results.events || []).slice(0, n); return ev.length ? ev.map(e => `<div class="list-row" data-go="${esc(e.name)}">${evIcon(e)}<div>${evText(e)}</div><span class="t">${ago(e.t)}</span></div>`).join('') : '<div class="tv-sub" style="padding:6px 0">Lead changes appear here as they happen.</div>'; };
-  const closest = n => districts.map(d => ({ d, s: standing(d) })).filter(x => x.s && !(x.d.res && x.d.res.winner)).sort((a, b) => a.s.ptsMargin - b.s.ptsMargin).slice(0, n);
+  const closest = n => districts.map(d => ({ d, s: standing(d) })).filter(x => x.s && x.s.tcp && !(x.d.res && x.d.res.winner)).sort((a, b) => a.s.ptsMargin - b.s.ptsMargin).slice(0, n);
   const closestHtml = n => closest(n).map(({ d, s }) => `<div class="list-row" data-go="${esc(d.name)}"><i class="sw" style="background:${partyOf(s.lead.party).color}"></i><div><b>${esc(d.name)}</b> <span class="m">${esc(partyOf(s.lead.party).code)} +${fmt(s.margin)}</span></div><span class="t">${s.ptsMargin.toFixed(1)} pts</span></div>`).join('') || '<div class="tv-sub" style="padding:6px 0">Close races appear once votes are counted.</div>';
   function renderPins() {
     $('#pins').innerHTML = pins.map(n => districts.find(d => d.name === n)).filter(Boolean).map(d => { const s = standing(d); return `<div class="pin-chip"><button class="open" data-go="${esc(d.name)}"><i class="sw" style="background:${s ? partyOf(s.lead.party).color : '#8a8f99'}"></i><b>${esc(d.name)}</b><span class="m">${s ? esc(partyOf(s.lead.party).code) + ' +' + fmt(s.margin) : 'no votes yet'}</span></button><button class="x" data-unpin="${esc(d.name)}" aria-label="Unpin">\u00d7</button></div>`; }).join('');
@@ -97,12 +99,12 @@
     const sn = c => w.seats.get(c)?.n || 0, alp = sn('ALP'), coa = sn('LIB') + sn('NAT'), other = w.counted - alp - coa;
     panel.innerHTML = `<div class="kicker">2026 live · ${pct.toFixed(1)}% of enrolled voters counted</div><h1>Victoria</h1>
       <div class="bar-line"><i style="width:${Math.min(100, pct).toFixed(1)}%"></i></div>
-      <div class="note-card"><i></i><div><b>${w.counted} of ${n}</b> districts have votes counted<small>Early, postal and election-day votes are added as they are counted. Results are provisional.</small></div></div>
+      <div class="note-card"><i></i><div><b>${w.counted} of ${n}</b> districts have a two-candidate-preferred count<small>Seats are counted as leading only once they have one. ${w.early} more ${w.early === 1 ? 'has' : 'have'} first preferences only (shown faintly on the map). Results are provisional.</small></div></div>
       <div class="thead"><span>Party</span><span>1st prefs</span><span>Seats</span></div>
       ${w.rows.slice(0, 9).map(r => `<div class="prow"><div class="nm"><i class="sw" style="background:${r.p.color}"></i><div>${esc(r.p.name)}<small>${fmt(r.v)} votes</small></div></div><div class="pct">${w.fpTotal ? (r.v / w.fpTotal * 100).toFixed(1) : '0.0'}%</div><div class="seats">${r.seats}</div><i class="ul" style="width:${w.fpTotal ? Math.min(100, r.v / w.fpTotal * 250) : 0}%;background:${r.p.color}"></i></div>`).join('')}
-      <div class="bloc"><h4>${n} seats · <b style="color:var(--text)">45</b> to govern (leading so far)</h4>
+      <div class="bloc"><h4>${n} seats · <b style="color:var(--text)">45</b> to govern (leading on two-candidate-preferred)</h4>
         <div class="blocbar"><i style="width:${alp / n * 100}%;background:#e0393e"></i><i style="width:${coa / n * 100}%;background:#2f66d0"></i><i style="width:${other / n * 100}%;background:#8a8f99"></i><span class="mark" style="left:${45 / n * 100}%"></span></div>
-        <div class="blocs"><div><i class="sw" style="background:#e0393e"></i>Labor<b>${alp}</b></div><div><i class="sw" style="background:#2f66d0"></i>Liberal / Nationals<b>${coa}</b></div><div><i class="sw" style="background:#8a8f99"></i>Greens, independents &amp; others<b>${other}</b></div><div><i class="sw" style="background:var(--surface3)"></i>Not yet counted<b>${n - w.counted}</b></div></div></div>
+        <div class="blocs"><div><i class="sw" style="background:#e0393e"></i>Labor<b>${alp}</b></div><div><i class="sw" style="background:#2f66d0"></i>Liberal / Nationals<b>${coa}</b></div><div><i class="sw" style="background:#8a8f99"></i>Greens, independents &amp; others<b>${other}</b></div><div><i class="sw" style="background:var(--surface3)"></i>No two-candidate count yet<b>${n - w.counted}</b></div></div></div>
       <div class="sec">Closest races</div>${closestHtml(5)}
       <div class="sec">Latest updates</div>${eventsHtml(8)}
       <div class="foot">Source: Victorian Electoral Commission (provisional). Leaders use two-candidate-preferred once it has votes, first preferences until then.</div>`;
@@ -157,7 +159,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); ctx.lineJoin = 'round';
     for (const d of districts) {
       const s = standing(d), p = paths.get(d);
-      ctx.fillStyle = s ? hexA(partyOf(s.lead.party).color, shadeA(s.ptsMargin)) : cell;
+      ctx.fillStyle = s ? hexA(partyOf(s.lead.party).color, s.tcp ? shadeA(s.ptsMargin) : .28) : cell;
       ctx.fill(p, 'evenodd');
       ctx.lineWidth = .8; ctx.strokeStyle = light ? 'rgba(0,0,0,.35)' : 'rgba(255,255,255,.4)'; ctx.stroke(p);
     }
@@ -290,7 +292,7 @@
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && appEl.classList.contains('tv')) setTv(false); });
 
   // ---------- what's new ----------
-  const LOG = [['0.3.0', ['Smarter updates: close races refresh about every 40 seconds, other counting districts every one to two minutes, declared ones rarely, within a gentle limit of about one page every two seconds so the VEC does not block you.', 'Latest updates feed (lead changes, first votes, declared winners), closest races, pinned districts, TV mode (T) and this list.']], ['0.2.0', ['First full app: map, districts, trends, light mode, phone layout.']]];
+  const LOG = [['0.3.1', ['Seat counts now follow the two-candidate-preferred count, like published projections: a seat leading on first preferences alone is shown faintly on the map but not counted yet. The status line says when results are out of date.']], ['0.3.0', ['Smarter updates: close races refresh about every 40 seconds, other counting districts every one to two minutes, declared ones rarely, within a gentle limit of about one page every two seconds so the VEC does not block you.', 'Latest updates feed (lead changes, first votes, declared winners), closest races, pinned districts, TV mode (T) and this list.']], ['0.2.0', ['First full app: map, districts, trends, light mode, phone layout.']]];
   $('#logBody').innerHTML = LOG.map(([v, items]) => `<h4>${v}</h4><ul>${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>`).join('');
   $('#logBtn').onclick = () => $('#changelog').showModal(); $('#logClose').onclick = () => $('#changelog').close();
 

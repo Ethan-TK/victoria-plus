@@ -66,7 +66,7 @@ const VDX = (() => {
   }
   function leaders() {
     const leads = {}; let counted = 0;
-    for (const d of Object.values(st.districts)) { const l = lead(d); if (!l) continue; counted++; const k = l.party || 'Independent'; leads[k] = (leads[k] || 0) + 1; }
+    for (const d of Object.values(st.districts)) { if (!d.tcp.some(c => c.votes > 0)) continue; const l = lead(d); if (!l) continue; counted++; const k = l.party || 'Independent'; leads[k] = (leads[k] || 0) + 1; }
     return { counted, leads };
   }
 
