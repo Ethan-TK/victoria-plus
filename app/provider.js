@@ -3,11 +3,12 @@
 // two seconds in total, spent where it matters (close races and districts that are changing refresh most often).
 const VDX = (() => {
   const LIST = '/results/2026-results/district-election-page';
-  const GAP_MS = 2200, FILL_GAP_MS = 900, HIDDEN_GAP_MS = 6000, BLOCK_MS = 600000;
+  const GAP_MS = 2200, HIDDEN_GAP_MS = 6000, BLOCK_MS = 600000;
   const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full or private */ } } };
   const cached = ls.get('vd-res-v1', null);
-  const st = { updated: cached ? cached.updated : null, districts: cached ? cached.districts : {}, history: ls.get('vd-hist-v1', []), events: ls.get('vd-events-v1', []), version: 0, progress: 0, blocked: false, fetched: 0 };
-  const at = {};                                    // when each district was last fetched
+  const FRESH_MS = 90000, FILL_PARALLEL = 4, FILL_STAGGER_MS = 180;
+  const st = { updated: cached ? cached.updated : null, districts: cached ? cached.districts : {}, history: ls.get('vd-hist-v1', []), events: ls.get('vd-events-v1', []), version: 0, progress: 0, total: 0, blocked: false, fetched: 0, at: null };
+  const at = cached && cached.at ? cached.at : {};   // when each district was last fetched (kept with the cached results)
   let links = null, running = false, stopped = true, timer = 0, boundaries = null, lastSave = 0;
   const num = s => Number(String(s).replace(/[^\d.]/g, '')) || 0;
   const txt = el => el.textContent.replace(/\s+/g, ' ').trim();
@@ -80,43 +81,65 @@ const VDX = (() => {
     return l.pts < 3 ? 40000 : l.pts < 8 ? 70000 : 130000;
   }
 
+  function save(force) {
+    if (!force && Date.now() - lastSave < 8000) return;
+    lastSave = Date.now();
+    const { counted, leads } = leaders(), last = st.history[st.history.length - 1];
+    if (!last || last.counted !== counted || JSON.stringify(last.leads) !== JSON.stringify(leads)) { st.history.push({ t: st.updated, counted, leads }); if (st.history.length > 600) st.history.splice(0, st.history.length - 600); }
+    ls.set('vd-res-v1', { updated: st.updated, districts: st.districts, at }); ls.set('vd-hist-v1', st.history); ls.set('vd-events-v1', st.events);
+  }
+
+  // read one district and fold it in
+  async function fetchOne(l) {
+    const res = await fetch(l.href, { credentials: 'same-origin', cache: 'no-cache' });
+    const body = await res.text();
+    if (isBlock(res, body)) throw Object.assign(new Error('blocked'), { blocked: true });
+    at[l.name] = Date.now();
+    if (!res.ok) return;
+    const next = parseDistrict(body), prev = st.districts[l.name];
+    if (prev && sig(prev) !== sig(next)) note(l.name, prev, next);
+    st.districts[l.name] = next; st.version++; st.updated = new Date().toISOString(); st.fetched++;
+  }
+
+  // When the app opens, anything missing or older than a minute and a half is read straight away, a few pages at once, so the whole map
+  // fills in within seconds (one short burst). After that, updates are one page at a time within a gentle limit.
+  async function fill() {
+    const todo = links.filter(l => !st.districts[l.name] || Date.now() - (at[l.name] || 0) > FRESH_MS);
+    st.progress = 0; st.total = todo.length;
+    let next = 0;
+    const worker = async () => {
+      while (next < todo.length && !stopped && !st.blocked) {
+        const l = todo[next++];
+        try { await fetchOne(l); } catch (e) { if (e.blocked) { st.blocked = true; return; } }
+        st.progress++;
+        await new Promise(r => setTimeout(r, FILL_STAGGER_MS * FILL_PARALLEL));
+      }
+    };
+    await Promise.all(Array.from({ length: FILL_PARALLEL }, (_, k) => new Promise(r => setTimeout(r, k * FILL_STAGGER_MS)).then(worker)));
+    st.progress = 0; st.total = 0;
+    save(true);
+  }
+
   async function tick() {
     if (running || stopped) return;
     running = true;
     let gap = GAP_MS;
     try {
       if (!links) await discover();
+      if (!filled) { filled = true; await fill(); if (st.blocked) throw Object.assign(new Error('blocked'), { blocked: true }); }
       const now = Date.now();
       // the district that is furthest past its due time
       let pick = null, worst = -Infinity;
       for (const l of links) { const over = now - (at[l.name] || 0) - every(l.name); if (over > worst) { worst = over; pick = l; } }
-      const unread = links.filter(l => !st.districts[l.name]).length;
-      if (unread) gap = FILL_GAP_MS;                    // first fill: a little quicker, once
-      if (pick && worst >= 0) {
-        const res = await fetch(pick.href, { credentials: 'same-origin', cache: 'no-cache' });
-        const body = await res.text();
-        if (isBlock(res, body)) throw Object.assign(new Error('blocked'), { blocked: true });
-        at[pick.name] = Date.now();
-        if (res.ok) {
-          const next = parseDistrict(body), prev = st.districts[pick.name];
-          if (!prev || sig(prev) !== sig(next)) { if (prev) note(pick.name, prev, next); st.districts[pick.name] = next; st.version++; }
-          else st.districts[pick.name] = next;
-          st.updated = new Date().toISOString(); st.fetched++;
-          if (Date.now() - lastSave > 30000) {
-            lastSave = Date.now();
-            const { counted, leads } = leaders(), last = st.history[st.history.length - 1];
-            if (!last || last.counted !== counted || JSON.stringify(last.leads) !== JSON.stringify(leads)) { st.history.push({ t: st.updated, counted, leads }); if (st.history.length > 600) st.history.splice(0, st.history.length - 600); }
-            ls.set('vd-res-v1', { updated: st.updated, districts: st.districts }); ls.set('vd-hist-v1', st.history); ls.set('vd-events-v1', st.events);
-          }
-        }
-      } else gap = 1500;
+      if (pick && worst >= 0) { await fetchOne(pick); save(false); } else gap = 1500;
       st.blocked = false;
     } catch (e) {
-      if (e.blocked) { st.blocked = true; gap = BLOCK_MS; }
+      if (e.blocked) { st.blocked = true; gap = BLOCK_MS; filled = false; }
     }
-    st.progress = 0; st.version++; running = false;
+    st.version++; running = false;
     if (!stopped) timer = setTimeout(tick, document.hidden ? Math.max(gap, HIDDEN_GAP_MS) : gap);
   }
+  let filled = false;
 
   return {
     boundaries: loadBoundaries,

@@ -49,7 +49,8 @@
     const r = VDX.snapshot();
     const counting = districts.filter(d => standing(d)).length;
     const asOf = r.updated ? new Date(r.updated).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }) : '';
-    $('#status').textContent = r.blocked ? (asOf ? `Showing results as of ${asOf} - ` : '') + 'The VEC is blocking requests from this network – retrying in 10 min' : r.updated ? `Live · updated ${new Date(r.updated).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', second: '2-digit' })} · ${counting}/${districts.length} counting` : 'Waiting for the first results…';
+    if (r.total) $('#status').textContent = `Loading districts ${r.progress}/${r.total}\u2026`;
+    else $('#status').textContent = r.blocked ? (asOf ? `Showing results as of ${asOf} - ` : '') + 'The VEC is blocking requests from this network – retrying in 10 min' : r.updated ? `Live · updated ${new Date(r.updated).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', second: '2-digit' })} · ${counting}/${districts.length} counting` : 'Waiting for the first results…';
     if (r.version === seenVersion) return;
     seenVersion = r.version; results = r;
     for (const d of districts) d.res = r.districts[d.name] || null;
@@ -292,7 +293,7 @@
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && appEl.classList.contains('tv')) setTv(false); });
 
   // ---------- what's new ----------
-  const LOG = [['0.3.1', ['Seat counts now follow the two-candidate-preferred count, like published projections: a seat leading on first preferences alone is shown faintly on the map but not counted yet. The status line says when results are out of date.']], ['0.3.0', ['Smarter updates: close races refresh about every 40 seconds, other counting districts every one to two minutes, declared ones rarely, within a gentle limit of about one page every two seconds so the VEC does not block you.', 'Latest updates feed (lead changes, first votes, declared winners), closest races, pinned districts, TV mode (T) and this list.']], ['0.2.0', ['First full app: map, districts, trends, light mode, phone layout.']]];
+  const LOG = [['0.3.2', ['The map now fills in within seconds when you open it (a short burst of a few pages at a time), and anything older than 90 seconds is re-read straight away instead of showing old numbers while it catches up. The Loading counter shows progress.']], ['0.3.1', ['Seat counts now follow the two-candidate-preferred count, like published projections: a seat leading on first preferences alone is shown faintly on the map but not counted yet. The status line says when results are out of date.']], ['0.3.0', ['Smarter updates: close races refresh about every 40 seconds, other counting districts every one to two minutes, declared ones rarely, within a gentle limit of about one page every two seconds so the VEC does not block you.', 'Latest updates feed (lead changes, first votes, declared winners), closest races, pinned districts, TV mode (T) and this list.']], ['0.2.0', ['First full app: map, districts, trends, light mode, phone layout.']]];
   $('#logBody').innerHTML = LOG.map(([v, items]) => `<h4>${v}</h4><ul>${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>`).join('');
   $('#logBtn').onclick = () => $('#changelog').showModal(); $('#logClose').onclick = () => $('#changelog').close();
 

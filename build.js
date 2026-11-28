@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
-const VERSION = '0.3.1';
+const VERSION = '0.3.2';
 const RAW = 'https://raw.githubusercontent.com/Ethan-TK/victoria-plus/main/victoria-plus.user.js';
 const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
 const ascii = s => s.replace(/[^\x00-\x7f]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
