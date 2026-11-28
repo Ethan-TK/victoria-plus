@@ -1,20 +1,22 @@
-// Builds victoria-plus.user.js from src/victoria.js + data/districts.json
+// Builds victoria-plus.user.js from app/ (markup, styles, code) + data/districts.json
 // Usage: node build.js   (bump VERSION for every update so Tampermonkey offers it)
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
-const VERSION = '0.1.1';
+const VERSION = '0.2.0';
 const RAW = 'https://raw.githubusercontent.com/Ethan-TK/victoria-plus/main/victoria-plus.user.js';
-const code = fs.readFileSync(path.join(__dirname, 'src', 'victoria.js'), 'utf8');
-const data = fs.readFileSync(path.join(__dirname, 'data', 'districts.json'));
-const packed = zlib.deflateRawSync(data, { level: 9 }).toString('base64');
+const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
+const ascii = s => s.replace(/[^\x00-\x7f]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+const packed = zlib.deflateRawSync(fs.readFileSync(path.join(__dirname, 'data', 'districts.json')), { level: 9 }).toString('base64');
+const html = read('app/body.html').replace(/[^\x00-\x7f]/g, c => '&#' + c.codePointAt(0) + ';');
+const css = read('app/app.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ').replace(/ ?([{};,>]) ?/g, '$1').replace(/;}/g, '}');
 
 const out = `// ==UserScript==
-// @name         Victoria 2026 results map
+// @name         VictoriaDesk Plus
 // @namespace    victoria-plus
 // @version      ${VERSION}
-// @description  A live map of the 88 Victorian Legislative Assembly districts on the VEC's 2026 results pages: who is ahead where, counted so far, tap a district for the numbers.
+// @description  A ResultsDesk-style live results app for the 2026 Victorian state election, on the VEC's results pages: map, districts, trends, who is ahead and by how much.
 // @homepageURL  https://github.com/Ethan-TK/victoria-plus
 // @downloadURL  ${RAW}
 // @updateURL    ${RAW}
@@ -23,10 +25,16 @@ const out = `// ==UserScript==
 // @grant        none
 // ==/UserScript==
 // Boundaries: Vicmap Admin State Assembly polygons (Victorian Electoral Commission), licensed CC BY 4.0, thinned for display.
-// Results: read from the VEC's own district result pages (provisional, as published). Not affiliated with the VEC.
+// Results: read by your browser from the VEC's own district result pages (provisional, as published). Not affiliated with the VEC.
 (() => {
 const VIC_DATA = "${packed}";
-${code}
+const VD_CSS = ${JSON.stringify(css)};
+const VD_HTML = ${JSON.stringify(html)};
+${ascii(read('app/provider.js'))}
+function VD_APP() {
+${ascii(read('app/app.js'))}
+}
+${read('app/launcher.js')}
 })();
 `;
 fs.writeFileSync(path.join(__dirname, 'victoria-plus.user.js'), out);

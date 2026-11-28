@@ -1,0 +1,54 @@
+<header class="bar">
+  <a class="brand" href="/" aria-label="VictoriaDesk Plus"><span>VICTORIADESK</span><b>PLUS</b></a>
+  <nav class="tabs" role="tablist">
+    <button data-tab="map" class="on" role="tab"><svg viewBox="0 0 24 24"><path d="M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7 9 4zM9 4v13m6-10v13"/></svg><span>Map</span></button>
+    <button data-tab="districts" role="tab"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Districts</span></button>
+    <button data-tab="trends" role="tab"><svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 4 8-9"/></svg><span>Trends</span></button>
+  </nav>
+  <div class="bar-right">
+    <span class="status" id="status">Connecting…</span>
+    <button class="icon" id="settingsBtn" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    <button class="icon" id="closeBtn" aria-label="Close" title="Close">×</button>
+  </div>
+</header>
+
+<main>
+  <section id="view-map" class="view on">
+    <div class="mapwrap">
+      <canvas id="map"></canvas>
+      <div class="tip" id="tip"></div>
+      <div class="tools" id="tools">
+        <span class="live">2026 live</span>
+        <select id="goto" aria-label="Go to district"><option value="">Go to…</option></select>
+        <button class="icon" id="zoomOut" aria-label="Zoom out">–</button>
+        <button class="icon" id="zoomIn" aria-label="Zoom in">+</button>
+        <button class="icon" id="reset" aria-label="Reset view" title="Reset view"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg></button>
+        <button class="icon" id="labelsBtn" aria-label="District names" title="District names" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg></button>
+      </div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <aside class="panel" id="panel"></aside>
+  </section>
+
+  <section id="view-districts" class="view">
+    <div class="page">
+      <div class="page-head"><h2>Districts</h2><input id="search" type="search" placeholder="Search districts" aria-label="Search districts"></div>
+      <div class="table-wrap"><table id="dtable"></table></div>
+    </div>
+  </section>
+
+  <section id="view-trends" class="view">
+    <div class="page">
+      <div class="page-head"><h2>Seats leading over time</h2></div>
+      <div class="card"><canvas id="trend" height="360"></canvas><div class="swatches" id="trendKey"></div></div>
+      <p class="note">One point per update. Seats are counted as leading once any votes are counted; early counts favour whichever areas report first.</p>
+    </div>
+  </section>
+</main>
+
+<dialog id="settings">
+  <div class="dlg-head"><h3>Settings</h3><button class="icon" id="settingsClose" aria-label="Close">×</button></div>
+  <label class="row"><span>Light mode</span><button class="switch" id="lightSwitch" role="switch" aria-checked="false"><i></i></button></label>
+  <label class="row"><span>Show district names on the map</span><button class="switch" id="labelSwitch" role="switch" aria-checked="false"><i></i></button></label>
+  <p class="note">Results are provisional and come from the Victorian Electoral Commission's public result pages. Boundaries: Vicmap Admin State Assembly polygons (VEC), CC BY 4.0. Not affiliated with the VEC.</p>
+</dialog>
