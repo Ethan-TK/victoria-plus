@@ -1,12 +1,12 @@
 // Where the numbers come from: the VEC's own district result pages, read by the visitor's browser (same site, so no cross-site
-// requests and no server). The VEC's security system limits automated traffic, so this is deliberately gentle: about one page every
-// two seconds in total, spent where it matters (close races and districts that are changing refresh most often).
+// requests and no server). The VEC security system blocks automated traffic after about 20 pages, so this is deliberately slow: about one page every
+// seven seconds in total, spent where it matters (close races and districts that are changing refresh most often).
 const VDX = (() => {
   const LIST = '/results/2026-results/district-election-page';
-  const GAP_MS = 2200, HIDDEN_GAP_MS = 6000, BLOCK_MS = 600000;
+  const GAP_MS = 7000, HIDDEN_GAP_MS = 14000, BLOCK_MS = 900000;
   const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full or private */ } } };
   const cached = ls.get('vd-res-v1', null);
-  const FRESH_MS = 90000, FILL_PARALLEL = 4, FILL_STAGGER_MS = 180;
+  const FRESH_MS = 600000, FILL_PARALLEL = 1, FILL_STAGGER_MS = 7000;
   const st = { updated: cached ? cached.updated : null, districts: cached ? cached.districts : {}, history: ls.get('vd-hist-v1', []), events: ls.get('vd-events-v1', []), version: 0, progress: 0, total: 0, blocked: false, fetched: 0, at: null };
   const at = cached && cached.at ? cached.at : {};   // when each district was last fetched (kept with the cached results)
   let links = null, running = false, stopped = true, timer = 0, boundaries = null, lastSave = 0;
